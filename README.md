@@ -18,7 +18,3 @@ On scroll, `renderWindow()` updates existing `.log-row` nodes from the fixed poo
 
 ### 2. Distinguishing user scroll & filtered jump math
 An `isProgrammaticScroll` flag (plus `wheel`/`pointerdown`/`touchstart` detection) marks auto-scroll and jump updates so user upward scrolls immediately disengage pinning. Next/Previous Match indexes into `filteredLogs`, so `targetScrollTop = filteredIndex * ROW_HEIGHT` stays exact under any active level filter.
-
-## Demo & Media
-- Live URL: _Add deployed link_
-- Screenshot / recording: _Add asset path_
