@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogStream 50K (Lite) — Virtualized Terminal</title>
+  <style>
+    :root {
+      --bg-canvas: #090b0f;
+      --bg-panel: #0f131a;
+      --bg-elevated: #151b24;
+      --bg-row-hover: #171e29;
+      --bg-match: rgba(56, 189, 248, 0.14);
+      --bg-match-active: rgba(251, 191, 36, 0.22);
+      --border: #202836;
+      --border-strong: #323f54;
+      --text-primary: #e6edf7;
+      --text-secondary: #8b9bb4;
+      --text-muted: #5a687d;
+
+      --accent-blue: #38bdf8;
+      --accent-green: #10b981;
+      --accent-amber: #fbbf24;
+      --accent-red: #f87171;
+      --accent-purple: #c084fc;
+
+      --row-height: 28px;
+      --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Top Command Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-title {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .live-dot.paused {
+      background: var(--accent-amber);
+      box-shadow: none;
+    }
+
+    .sparkline-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--bg-canvas);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+    }
+
+    canvas#sparkline {
+      display: block;
+      width: 112px;
+      height: 20px;
+    }
+
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    .stat-chip {
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--bg-canvas);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .stat-chip strong {
+      color: var(--text-primary);
+      font-weight: 700;
+      margin-left: 4px;
+    }
+
+    .stat-chip.cap-ok strong {
+      color: var(--accent-green);
+    }
+
+    .actions-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .level-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .search-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      flex: 1 1 320px;
+      justify-content: flex-end;
+    }
+
+    .search-input {
+      flex: 1 1 180px;
+      max-width: 300px;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+    }
+
+    .search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--accent-blue);
+    }
+
+    .search-input.invalid {
+      border-color: var(--accent-red);
+    }
+
+    .match-counter {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      min-width: 68px;
+      text-align: center;
+    }
+
+    .btn {
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: #1c2432;
+    }
+
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .btn.active {
+      border-color: var(--accent-blue);
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent-blue);
+    }
+
+    .btn.warn-btn {
+      border-color: rgba(251, 191, 36, 0.45);
+      color: var(--accent-amber);
+    }
+
+    .btn.jump-btn {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--accent-green);
+    }
+
+    .error-banner {
+      display: none;
+      padding: 5px 14px;
+      background: rgba(248, 113, 113, 0.12);
+      border-bottom: 1px solid rgba(248, 113, 113, 0.35);
+      color: var(--accent-red);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      flex-shrink: 0;
+    }
+
+    .error-banner.visible {
+      display: block;
+    }
+
+    /* Virtual Viewport */
+    .viewport-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      overflow: hidden;
+      background: var(--bg-canvas);
+    }
+
+    .log-viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: auto;
+      scrollbar-gutter: stable;
+    }
+
+    .log-spacer {
+      position: relative;
+      width: 100%;
+      min-width: 780px;
+      height: 0;
+      pointer-events: none;
+    }
+
+    .log-row {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--row-height);
+      line-height: var(--row-height);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      white-space: nowrap;
+      border-bottom: 1px solid rgba(32, 40, 54, 0.55);
+      transform: translate3d(0, 0, 0);
+      will-change: transform;
+      contain: layout style;
+    }
+
+    .log-row:hover {
+      background: var(--bg-row-hover);
+    }
+
+    .log-row.is-match {
+      background: var(--bg-match);
+    }
+
+    .log-row.is-active-match {
+      background: var(--bg-match-active);
+      box-shadow: inset 3px 0 0 var(--accent-amber);
+    }
+
+    .log-seq {
+      color: var(--text-muted);
+      min-width: 66px;
+      text-align: right;
+      user-select: none;
+    }
+
+    .log-ts {
+      color: var(--text-secondary);
+      min-width: 92px;
+      user-select: none;
+    }
+
+    .log-lvl {
+      min-width: 54px;
+      font-weight: 700;
+      font-size: 0.68rem;
+      letter-spacing: 0.04em;
+      user-select: none;
+    }
+
+    .lvl-INFO { color: var(--accent-blue); }
+    .lvl-WARN { color: var(--accent-amber); }
+    .lvl-ERROR { color: var(--accent-red); }
+    .lvl-DEBUG { color: var(--accent-purple); }
+
+    .log-svc {
+      color: #94a3b8;
+      min-width: 112px;
+      user-select: none;
+    }
+
+    .log-msg {
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hl-match {
+      background: rgba(251, 191, 36, 0.35);
+      color: #fffbeb;
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      pointer-events: none;
+    }
+
+    .empty-state.visible {
+      display: flex;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Top Command Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-title">
+          <span id="liveDot" class="live-dot"></span>
+          <span>LOGSTREAM 50K</span>
+        </div>
+        <div class="sparkline-wrap" title="Rolling 60-bucket WARN/ERROR rate">
+          <span>ERR/WARN</span>
+          <canvas id="sparkline" width="112" height="20"></canvas>
+        </div>
+      </div>
+
+      <div class="stats-bar" aria-label="Stream Telemetry">
+        <div class="stat-chip">TOTAL<strong id="statTotal">0</strong></div>
+        <div class="stat-chip">FILTERED<strong id="statFiltered">0</strong></div>
+        <div class="stat-chip cap-ok">DOM NODES<strong id="statDom">0</strong></div>
+        <div class="stat-chip">FPS<strong id="statFps">60</strong></div>
+      </div>
+
+      <div class="actions-group">
+        <button id="toggleStreamBtn" class="btn" type="button">Pause Stream</button>
+        <button id="reset50kBtn" class="btn warn-btn" type="button">Reset 50K</button>
+      </div>
+    </header>
+
+    <!-- Filter & Search Toolbar -->
+    <section class="toolbar" aria-label="Log Filters and Search">
+      <div class="level-group" role="group" aria-label="Log Level Filter">
+        <button class="btn active" type="button" data-level="ALL">ALL</button>
+        <button class="btn" type="button" data-level="INFO">INFO</button>
+        <button class="btn" type="button" data-level="WARN">WARN</button>
+        <button class="btn" type="button" data-level="ERROR">ERROR</button>
+        <button class="btn" type="button" data-level="DEBUG">DEBUG</button>
+      </div>
+
+      <div class="search-group">
+        <input
+          id="searchInput"
+          class="search-input"
+          type="text"
+          placeholder="Search logs (keyword or regex)..."
+          aria-label="Search logs"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button id="regexBtn" class="btn" type="button" aria-pressed="false">Regex</button>
+        <span id="matchCounter" class="match-counter">0 / 0</span>
+        <button id="prevMatchBtn" class="btn" type="button" disabled>Prev</button>
+        <button id="nextMatchBtn" class="btn" type="button" disabled>Next</button>
+        <button id="jumpLatestBtn" class="btn jump-btn" type="button" style="display: none;">Jump to Latest</button>
+      </div>
+    </section>
+
+    <div id="regexErrorBanner" class="error-banner" role="alert"></div>
+
+    <!-- Virtualized Viewport -->
+    <main class="viewport-wrap">
+      <div id="logViewport" class="log-viewport" tabindex="0" aria-label="Virtualized Log Output">
+        <div id="logSpacer" class="log-spacer"></div>
+      </div>
+      <div id="emptyState" class="empty-state">No logs match the current filter.</div>
+    </main>
+  </div>
+
+  <script>
+    'use strict';
+
+    const INITIAL_COUNT = 50000;
+    const STREAM_INTERVAL_MS = 40; // 25 logs/sec (1 per tick)
+    const ROW_HEIGHT = 28;
+    const POOL_SIZE = 60;
+    const OVERSCAN = 4;
+    const BOTTOM_THRESHOLD_PX = 48;
+    const SPARKLINE_BUCKETS = 60;
+
+    const LEVELS = ['INFO', 'WARN', 'ERROR', 'DEBUG'];
+    const SERVICES = ['api-gateway', 'auth-svc', 'ledger-db', 'worker-pool', 'edge-cache', 'billing-cr'];
+    const MESSAGES = [
+      'Connection pool acquired in 4.2ms',
+      'JWT signature verified for tenant_8841',
+      'Retry backoff scheduled after upstream timeout',
+      'Deadlock detected on shard_03; transaction rolled back',
+      'Cache miss on /v2/sessions; hydrating replica',
+      'Batch flush committed 512 events to object store',
+      'Rate limit threshold reached for client 10.24.8.19',
+      'gRPC stream heartbeat acknowledged',
+      'TLS handshake completed with ALPN h2',
+      'Queue lag spiked above 1200ms on partition 7'
+    ];
+
+    // Deterministic PRNG so initial 50K logs are reproducible
+    function createRng(seed) {
+      let s = seed >>> 0;
+      return function next() {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    }
+
+    const rng = createRng(20261220);
+
+    function formatTime(msOffset) {
+      const totalSec = Math.floor(msOffset / 1000);
+      const hh = String(Math.floor(totalSec / 3600) % 24).padStart(2, '0');
+      const mm = String(Math.floor(totalSec / 60) % 60).padStart(2, '0');
+      const ss = String(totalSec % 60).padStart(2, '0');
+      const ms = String(Math.floor(msOffset % 1000)).padStart(3, '0');
+      return `${hh}:${mm}:${ss}.${ms}`;
+    }
+
+    function generateLogEntry(seq, rngFn = rng) {
+      const r = rngFn();
+      let level = 'INFO';
+      if (r < 0.09) level = 'ERROR';
+      else if (r < 0.21) level = 'WARN';
+      else if (r < 0.36) level = 'DEBUG';
+
+      const service = SERVICES[Math.floor(rngFn() * SERVICES.length)];
+      const baseMsg = MESSAGES[Math.floor(rngFn() * MESSAGES.length)];
+      const reqId = `req_${(seq * 7919 + 104729).toString(36).slice(-6)}`;
+      const msg = `${baseMsg} [${reqId}]`;
+
+      return {
+        id: seq,
+        ts: formatTime(seq * 40),
+        level,
+        service,
+        msg,
+        searchText: `${seq} ${level} ${service} ${msg}`.toLowerCase()
+      };
+    }
+
+    const state = {
+      logs: [],
+      filteredIndices: [],
+      matchFilteredPositions: [], // indices into filteredIndices
+      activeMatchPos: -1,
+
+      levelFilter: 'ALL',
+      query: '',
+      regexEnabled: false,
+      compiledRegex: null,
+      regexError: '',
+
+      isStreaming: true,
+      autoScroll: true,
+      isProgrammaticScroll: false,
+      lastScrollTop: 0,
+      scrollGuardTimer: null,
+
+      pendingLogs: [],
+      rafScheduled: false,
+      streamTimer: null,
+
+      sparkBuckets: new Array(SPARKLINE_BUCKETS).fill(0),
+      currentBucketErrWarn: 0,
+      sparkTimer: null,
+
+      fpsFrames: 0,
+      fpsLastTime: performance.now(),
+      currentFps: 60
+    };
+
+    const el = {
+      liveDot: document.getElementById('liveDot'),
+      sparkline: document.getElementById('sparkline'),
+      statTotal: document.getElementById('statTotal'),
+      statFiltered: document.getElementById('statFiltered'),
+      statDom: document.getElementById('statDom'),
+      statFps: document.getElementById('statFps'),
+      toggleStreamBtn: document.getElementById('toggleStreamBtn'),
+      reset50kBtn: document.getElementById('reset50kBtn'),
+      levelButtons: Array.from(document.querySelectorAll('[data-level]')),
+      searchInput: document.getElementById('searchInput'),
+      regexBtn: document.getElementById('regexBtn'),
+      matchCounter: document.getElementById('matchCounter'),
+      prevMatchBtn: document.getElementById('prevMatchBtn'),
+      nextMatchBtn: document.getElementById('nextMatchBtn'),
+      jumpLatestBtn: document.getElementById('jumpLatestBtn'),
+      regexErrorBanner: document.getElementById('regexErrorBanner'),
+      viewport: document.getElementById('logViewport'),
+      spacer: document.getElementById('logSpacer'),
+      emptyState: document.getElementById('emptyState')
+    };
+
+    const sparkCtx = el.sparkline.getContext('2d');
+    const rowPool = [];
+
+    function initRowPool() {
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const row = document.createElement('div');
+        row.className = 'log-row';
+        row.style.display = 'none';
+
+        const seqEl = document.createElement('span');
+        seqEl.className = 'log-seq';
+
+        const tsEl = document.createElement('span');
+        tsEl.className = 'log-ts';
+
+        const lvlEl = document.createElement('span');
+        lvlEl.className = 'log-lvl';
+
+        const svcEl = document.createElement('span');
+        svcEl.className = 'log-svc';
+
+        const msgEl = document.createElement('span');
+        msgEl.className = 'log-msg';
+
+        row.append(seqEl, tsEl, lvlEl, svcEl, msgEl);
+        row._refs = { seqEl, tsEl, lvlEl, svcEl, msgEl };
+        rowPool.push(row);
+        frag.appendChild(row);
+      }
+      el.viewport.appendChild(frag);
+    }
+
+    function getVisibleRange(scrollTop, viewportHeight, rowHeight, totalCount, overscan = OVERSCAN) {
+      if (totalCount <= 0) {
+        return { start: 0, end: 0, offsetY: 0, poolCount: 0 };
+      }
+      const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
+      const visibleCount = Math.ceil(viewportHeight / rowHeight) + overscan * 2;
+      const end = Math.min(totalCount, start + visibleCount);
+      const poolCount = Math.min(POOL_SIZE, Math.max(0, end - start));
+      return { start, end: start + poolCount, offsetY: start * rowHeight, poolCount };
+    }
+
+    function computeMatchScrollTop(matchFilteredIndex, viewportHeight, rowHeight = ROW_HEIGHT, totalCount = state.filteredIndices.length) {
+      const maxScroll = Math.max(0, totalCount * rowHeight - viewportHeight);
+      const centered = matchFilteredIndex * rowHeight - viewportHeight / 2 + rowHeight / 2;
+      return Math.min(maxScroll, Math.max(0, centered));
+    }
+
+    function getDomRowCount() {
+      return document.querySelectorAll('.log-row').length;
+    }
+
+    function matchesSearch(entry) {
+      if (!state.query) return true;
+      if (state.regexEnabled) {
+        if (!state.compiledRegex) return false;
+        state.compiledRegex.lastIndex = 0;
+        return state.compiledRegex.test(`${entry.level} ${entry.service} ${entry.msg}`);
+      }
+      return entry.searchText.includes(state.query.toLowerCase());
+    }
+
+    function rebuildFilterAndMatches() {
+      const nextFiltered = [];
+      const nextMatches = [];
+
+      for (let i = 0; i < state.logs.length; i++) {
+        const entry = state.logs[i];
+        if (state.levelFilter !== 'ALL' && entry.level !== state.levelFilter) {
+          continue;
+        }
+        const fPos = nextFiltered.length;
+        nextFiltered.push(i);
+        if (state.query && matchesSearch(entry)) {
+          nextMatches.push(fPos);
+        }
+      }
+
+      state.filteredIndices = nextFiltered;
+      state.matchFilteredPositions = nextMatches;
+      state.activeMatchPos = nextMatches.length > 0 ? 0 : -1;
+
+      el.spacer.style.height = `${nextFiltered.length * ROW_HEIGHT}px`;
+      el.emptyState.classList.toggle('visible', nextFiltered.length === 0);
+      updateMatchControls();
+    }
+
+    function appendFilteredIncremental(startIdx) {
+      const hasQuery = Boolean(state.query);
+      for (let i = startIdx; i < state.logs.length; i++) {
+        const entry = state.logs[i];
+        if (state.levelFilter !== 'ALL' && entry.level !== state.levelFilter) {
+          continue;
+        }
+        const fPos = state.filteredIndices.length;
+        state.filteredIndices.push(i);
+        if (hasQuery && matchesSearch(entry)) {
+          state.matchFilteredPositions.push(fPos);
+          if (state.activeMatchPos === -1) {
+            state.activeMatchPos = 0;
+          }
+        }
+      }
+      el.spacer.style.height = `${state.filteredIndices.length * ROW_HEIGHT}px`;
+      el.emptyState.classList.toggle('visible', state.filteredIndices.length === 0);
+      updateMatchControls();
+    }
+
+    function updateMatchControls() {
+      const count = state.matchFilteredPositions.length;
+      if (count === 0) {
+        el.matchCounter.textContent = '0 / 0';
+        el.prevMatchBtn.disabled = true;
+        el.nextMatchBtn.disabled = true;
+      } else {
+        const displayIdx = state.activeMatchPos >= 0 ? state.activeMatchPos + 1 : 0;
+        el.matchCounter.textContent = `${displayIdx} / ${count}`;
+        el.prevMatchBtn.disabled = false;
+        el.nextMatchBtn.disabled = false;
+      }
+    }
+
+    function renderHighlightedText(container, text, isMatch) {
+      container.textContent = '';
+      if (!isMatch || !state.query) {
+        container.textContent = text;
+        return;
+      }
+
+      if (state.regexEnabled && state.compiledRegex) {
+        const flags = state.compiledRegex.flags.includes('g')
+          ? state.compiledRegex.flags
+          : state.compiledRegex.flags + 'g';
+        const re = new RegExp(state.compiledRegex.source, flags);
+        let lastIndex = 0;
+        let match;
+        let safety = 0;
+        while ((match = re.exec(text)) !== null && safety < 100) {
+          safety += 1;
+          if (match.index > lastIndex) {
+            container.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+          }
+          const span = document.createElement('span');
+          span.className = 'hl-match';
+          span.textContent = match[0];
+          container.appendChild(span);
+          lastIndex = match.index + match[0].length;
+          if (match[0].length === 0) {
+            re.lastIndex += 1;
+          }
+        }
+        if (lastIndex < text.length) {
+          container.appendChild(document.createTextNode(text.slice(lastIndex)));
+        }
+        return;
+      }
+
+      const lowerText = text.toLowerCase();
+      const lowerQ = state.query.toLowerCase();
+      let pos = 0;
+      while (pos < text.length) {
+        const found = lowerText.indexOf(lowerQ, pos);
+        if (found === -1) {
+          container.appendChild(document.createTextNode(text.slice(pos)));
+          break;
+        }
+        if (found > pos) {
+          container.appendChild(document.createTextNode(text.slice(pos, found)));
+        }
+        const span = document.createElement('span');
+        span.className = 'hl-match';
+        span.textContent = text.slice(found, found + lowerQ.length);
+        container.appendChild(span);
+        pos = found + lowerQ.length;
+      }
+    }
+
+    function renderVirtualViewport() {
+      const viewportHeight = el.viewport.clientHeight || 1;
+      const scrollTop = el.viewport.scrollTop;
+      const total = state.filteredIndices.length;
+
+      const { start, poolCount } = getVisibleRange(
+        scrollTop,
+        viewportHeight,
+        ROW_HEIGHT,
+        total,
+        OVERSCAN
+      );
+
+      const activeFilteredPos = state.activeMatchPos >= 0
+        ? state.matchFilteredPositions[state.activeMatchPos]
+        : -1;
+
+      const matchSet = new Set(state.matchFilteredPositions);
+      let activeNodes = 0;
+
+      for (let i = 0; i < POOL_SIZE; i++) {
+        const row = rowPool[i];
+        if (i >= poolCount) {
+          if (row.style.display !== 'none') row.style.display = 'none';
+          continue;
+        }
+
+        const fPos = start + i;
+        const logIdx = state.filteredIndices[fPos];
+        const entry = state.logs[logIdx];
+        const isMatch = matchSet.has(fPos);
+        const isActiveMatch = fPos === activeFilteredPos;
+
+        const y = fPos * ROW_HEIGHT;
+        row.style.display = 'flex';
+        row.style.transform = `translate3d(0, ${y}px, 0)`;
+        row.classList.toggle('is-match', isMatch);
+        row.classList.toggle('is-active-match', isActiveMatch);
+
+        const refs = row._refs;
+        refs.seqEl.textContent = `#${entry.id}`;
+        refs.tsEl.textContent = entry.ts;
+        refs.lvlEl.textContent = entry.level;
+        refs.lvlEl.className = `log-lvl lvl-${entry.level}`;
+        refs.svcEl.textContent = entry.service;
+        renderHighlightedText(refs.msgEl, entry.msg, isMatch);
+
+        activeNodes += 1;
+      }
+
+      el.statTotal.textContent = state.logs.length.toLocaleString();
+      el.statFiltered.textContent = total.toLocaleString();
+      el.statDom.textContent = String(Math.min(POOL_SIZE, activeNodes));
+    }
+
+    function setProgrammaticScroll(targetTop) {
+      state.isProgrammaticScroll = true;
+      el.viewport.scrollTop = targetTop;
+      state.lastScrollTop = el.viewport.scrollTop;
+      clearTimeout(state.scrollGuardTimer);
+      state.scrollGuardTimer = setTimeout(() => {
+        state.isProgrammaticScroll = false;
+      }, 60);
+    }
+
+    function jumpToMatch(direction) {
+      const matches = state.matchFilteredPositions;
+      if (matches.length === 0) return;
+
+      if (state.activeMatchPos < 0) {
+        state.activeMatchPos = 0;
+      } else {
+        state.activeMatchPos = (state.activeMatchPos + direction + matches.length) % matches.length;
+      }
+
+      const targetFilteredPos = matches[state.activeMatchPos];
+      const targetTop = computeMatchScrollTop(targetFilteredPos, el.viewport.clientHeight, ROW_HEIGHT);
+
+      // Jumping to a match intentionally disengages sticky bottom auto-scroll
+      state.autoScroll = false;
+      el.jumpLatestBtn.style.display = 'inline-flex';
+      updateMatchControls();
+      setProgrammaticScroll(targetTop);
+      renderVirtualViewport();
+    }
+
+    function scheduleFrame() {
+      if (state.rafScheduled) return;
+      state.rafScheduled = true;
+      requestAnimationFrame(() => {
+        state.rafScheduled = false;
+
+        if (state.pendingLogs.length > 0) {
+          const prevLen = state.logs.length;
+          const batch = state.pendingLogs;
+          state.pendingLogs = [];
+
+          for (let i = 0; i < batch.length; i++) {
+            state.logs.push(batch[i]);
+          }
+          appendFilteredIncremental(prevLen);
+        }
+
+        if (state.autoScroll && state.filteredIndices.length > 0) {
+          const maxScroll = Math.max(0, state.filteredIndices.length * ROW_HEIGHT - el.viewport.clientHeight);
+          setProgrammaticScroll(maxScroll);
+        }
+
+        renderVirtualViewport();
+
+        state.fpsFrames += 1;
+        const now = performance.now();
+        if (now - state.fpsLastTime >= 500) {
+          state.currentFps = Math.round((state.fpsFrames * 1000) / (now - state.fpsLastTime));
+          el.statFps.textContent = String(state.currentFps);
+          state.fpsFrames = 0;
+          state.fpsLastTime = now;
+        }
+      });
+    }
+
+    function drawSparkline() {
+      const w = el.sparkline.width;
+      const h = el.sparkline.height;
+      sparkCtx.clearRect(0, 0, w, h);
+
+      const maxVal = Math.max(4, ...state.sparkBuckets);
+      const step = w / SPARKLINE_BUCKETS;
+
+      sparkCtx.beginPath();
+      for (let i = 0; i < SPARKLINE_BUCKETS; i++) {
+        const val = state.sparkBuckets[i];
+        const x = i * step;
+        const y = h - (val / maxVal) * (h - 3) - 1;
+        if (i === 0) sparkCtx.moveTo(x, y);
+        else sparkCtx.lineTo(x, y);
+      }
+      sparkCtx.strokeStyle = '#f87171';
+      sparkCtx.lineWidth = 1.5;
+      sparkCtx.stroke();
+    }
+
+    function updateRegexValidation() {
+      const raw = el.searchInput.value;
+      state.query = raw;
+
+      if (!state.regexEnabled || !raw) {
+        state.compiledRegex = null;
+        state.regexError = '';
+        el.searchInput.classList.remove('invalid');
+        el.regexErrorBanner.classList.remove('visible');
+        el.regexErrorBanner.textContent = '';
+        return;
+      }
+
+      try {
+        state.compiledRegex = new RegExp(raw, 'i');
+        state.regexError = '';
+        el.searchInput.classList.remove('invalid');
+        el.regexErrorBanner.classList.remove('visible');
+      } catch (err) {
+        state.compiledRegex = null;
+        state.regexError = `Invalid regex: ${err.message}`;
+        el.searchInput.classList.add('invalid');
+        el.regexErrorBanner.textContent = state.regexError;
+        el.regexErrorBanner.classList.add('visible');
+      }
+    }
+
+    function seedInitialLogs() {
+      const initial = new Array(INITIAL_COUNT);
+      for (let i = 0; i < INITIAL_COUNT; i++) {
+        initial[i] = generateLogEntry(i + 1);
+      }
+      state.logs = initial;
+      rebuildFilterAndMatches();
+      renderVirtualViewport();
+      setProgrammaticScroll(Math.max(0, state.filteredIndices.length * ROW_HEIGHT - el.viewport.clientHeight));
+      renderVirtualViewport();
+    }
+
+    function bindEvents() {
+      el.viewport.addEventListener('scroll', () => {
+        const currentTop = el.viewport.scrollTop;
+        if (state.isProgrammaticScroll) {
+          state.lastScrollTop = currentTop;
+          renderVirtualViewport();
+          return;
+        }
+
+        const maxScroll = Math.max(0, state.filteredIndices.length * ROW_HEIGHT - el.viewport.clientHeight);
+        const distanceFromBottom = maxScroll - currentTop;
+
+        if (currentTop < state.lastScrollTop && distanceFromBottom > BOTTOM_THRESHOLD_PX) {
+          state.autoScroll = false;
+          el.jumpLatestBtn.style.display = 'inline-flex';
+        } else if (distanceFromBottom <= BOTTOM_THRESHOLD_PX) {
+          state.autoScroll = true;
+          el.jumpLatestBtn.style.display = 'none';
+        }
+
+        state.lastScrollTop = currentTop;
+        scheduleFrame();
+      }, { passive: true });
+
+      window.addEventListener('resize', () => {
+        scheduleFrame();
+      }, { passive: true });
+
+      el.toggleStreamBtn.addEventListener('click', () => {
+        state.isStreaming = !state.isStreaming;
+        el.liveDot.classList.toggle('paused', !state.isStreaming);
+        el.toggleStreamBtn.textContent = state.isStreaming ? 'Pause Stream' : 'Resume Stream';
+      });
+
+      el.reset50kBtn.addEventListener('click', () => {
+        state.pendingLogs = [];
+        state.autoScroll = true;
+        el.jumpLatestBtn.style.display = 'none';
+        seedInitialLogs();
+      });
+
+      el.levelButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.levelFilter = btn.dataset.level;
+          el.levelButtons.forEach((b) => b.classList.toggle('active', b === btn));
+          rebuildFilterAndMatches();
+          scheduleFrame();
+        });
+      });
+
+      el.searchInput.addEventListener('input', () => {
+        updateRegexValidation();
+        rebuildFilterAndMatches();
+        scheduleFrame();
+      });
+
+      el.regexBtn.addEventListener('click', () => {
+        state.regexEnabled = !state.regexEnabled;
+        el.regexBtn.classList.toggle('active', state.regexEnabled);
+        el.regexBtn.setAttribute('aria-pressed', String(state.regexEnabled));
+        updateRegexValidation();
+        rebuildFilterAndMatches();
+        scheduleFrame();
+      });
+
+      el.prevMatchBtn.addEventListener('click', () => jumpToMatch(-1));
+      el.nextMatchBtn.addEventListener('click', () => jumpToMatch(1));
+
+      el.jumpLatestBtn.addEventListener('click', () => {
+        state.autoScroll = true;
+        el.jumpLatestBtn.style.display = 'none';
+        scheduleFrame();
+      });
+
+      // 25 logs/sec stream via 40ms tick
+      state.streamTimer = setInterval(() => {
+        if (!state.isStreaming) return;
+        const nextId = state.logs.length + state.pendingLogs.length + 1;
+        const entry = generateLogEntry(nextId);
+        state.pendingLogs.push(entry);
+        if (entry.level === 'ERROR' || entry.level === 'WARN') {
+          state.currentBucketErrWarn += 1;
+        }
+        scheduleFrame();
+      }, STREAM_INTERVAL_MS);
+
+      // Roll sparkline bucket once per second
+      state.sparkTimer = setInterval(() => {
+        state.sparkBuckets.push(state.currentBucketErrWarn);
+        if (state.sparkBuckets.length > SPARKLINE_BUCKETS) {
+          state.sparkBuckets.shift();
+        }
+        state.currentBucketErrWarn = 0;
+        drawSparkline();
+      }, 1000);
+    }
+
+    function init() {
+      initRowPool();
+      bindEvents();
+      seedInitialLogs();
+      drawSparkline();
+
+      window.generateLogEntry = generateLogEntry;
+      window.getVisibleRange = getVisibleRange;
+      window.computeMatchScrollTop = computeMatchScrollTop;
+      window.getDomRowCount = getDomRowCount;
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
